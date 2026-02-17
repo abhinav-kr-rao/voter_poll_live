@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Poll, Option } from "@/lib/types";
-import { ArrowLeft, BarChart3, Loader2, Users, AlertCircle, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, BarChart3, Loader2, Users, AlertCircle, CheckCircle2, Share2, Link } from "lucide-react";
 
 export default function PollPage() {
     const { id } = useParams<{ id: string }>();
@@ -18,6 +18,7 @@ export default function PollPage() {
     const [votingId, setVotingId] = useState<string | null>(null);
     const [hasVoted, setHasVoted] = useState(false);
     const [voteError, setVoteError] = useState<string | null>(null);
+    const [copied, setCopied] = useState(false);
 
     const totalVotes = options.reduce((sum, o) => sum + (o.vote_count ?? 0), 0);
 
@@ -59,6 +60,14 @@ export default function PollPage() {
     useEffect(() => {
         fetchPoll();
     }, [fetchPoll]);
+
+    // Check localStorage on mount for previous vote
+    useEffect(() => {
+        if (id && typeof window !== "undefined") {
+            const voted = localStorage.getItem(`poll_voted_${id}`);
+            if (voted) setHasVoted(true);
+        }
+    }, [id]);
 
     // Subscribe to Supabase Realtime for live vote updates
     useEffect(() => {
@@ -109,6 +118,7 @@ export default function PollPage() {
             }
 
             setHasVoted(true);
+            localStorage.setItem(`poll_voted_${id}`, "true");
         } catch {
             setVoteError("Network error. Please try again.");
         } finally {
@@ -241,8 +251,8 @@ export default function PollPage() {
                                     onClick={() => handleVote(option.id)}
                                     disabled={hasVoted || !!votingId}
                                     className={`relative w-full text-left overflow-hidden rounded-xl border p-4 transition-all ${hasVoted
-                                            ? "border-border cursor-default"
-                                            : "border-border hover:border-primary/50 hover:shadow-md cursor-pointer"
+                                        ? "border-border cursor-default"
+                                        : "border-border hover:border-primary/50 hover:shadow-md cursor-pointer"
                                         } bg-background disabled:opacity-80`}
                                 >
                                     {/* Progress bar background */}
@@ -272,8 +282,31 @@ export default function PollPage() {
                     </div>
                 </div>
 
-                {/* Footer */}
-                <p className="text-center text-xs text-muted-foreground mt-6">
+                {/* Share Button */}
+                <div className="flex items-center justify-center mt-6 gap-4">
+                    <button
+                        onClick={() => {
+                            navigator.clipboard.writeText(window.location.href);
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 2000);
+                        }}
+                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors shadow-sm"
+                    >
+                        {copied ? (
+                            <>
+                                <Link className="w-4 h-4 text-emerald-500" />
+                                Link Copied!
+                            </>
+                        ) : (
+                            <>
+                                <Share2 className="w-4 h-4" />
+                                Share Poll
+                            </>
+                        )}
+                    </button>
+                </div>
+
+                <p className="text-center text-xs text-muted-foreground mt-4">
                     Results update in real time — no refresh needed.
                 </p>
             </div>
