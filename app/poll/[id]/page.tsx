@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Poll, Option } from "@/lib/types";
-import { ArrowLeft, BarChart3, Loader2, Users, AlertCircle } from "lucide-react";
+import { ArrowLeft, BarChart3, Loader2, Users, AlertCircle, CheckCircle2 } from "lucide-react";
 
 export default function PollPage() {
     const { id } = useParams<{ id: string }>();
@@ -15,6 +15,9 @@ export default function PollPage() {
     const [loading, setLoading] = useState(true);
     const [notFound, setNotFound] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [votingId, setVotingId] = useState<string | null>(null);
+    const [hasVoted, setHasVoted] = useState(false);
+    const [voteError, setVoteError] = useState<string | null>(null);
 
     const totalVotes = options.reduce((sum, o) => sum + (o.vote_count ?? 0), 0);
 
@@ -84,6 +87,34 @@ export default function PollPage() {
             supabase.removeChannel(channel);
         };
     }, [id]);
+
+    // ── Vote handler ─────────────────────────────────────────────
+    const handleVote = async (optionId: string) => {
+        if (hasVoted || votingId) return;
+        setVotingId(optionId);
+        setVoteError(null);
+
+        try {
+            const res = await fetch("/api/vote", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ pollId: id, optionId }),
+            });
+
+            const data = await res.json();
+
+            if (!res.ok) {
+                setVoteError(data.error || "Failed to vote.");
+                return;
+            }
+
+            setHasVoted(true);
+        } catch {
+            setVoteError("Network error. Please try again.");
+        } finally {
+            setVotingId(null);
+        }
+    };
 
     // ── Loading state ──────────────────────────────────────────────
     if (loading) {
@@ -183,16 +214,36 @@ export default function PollPage() {
                         </div>
                     </div>
 
+                    {/* Vote feedback */}
+                    {voteError && (
+                        <div className="rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-sm text-destructive">
+                            {voteError}
+                        </div>
+                    )}
+                    {hasVoted && !voteError && (
+                        <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
+                            <CheckCircle2 className="w-4 h-4" />
+                            Your vote has been recorded!
+                        </div>
+                    )}
+
                     {/* Options */}
                     <div className="space-y-3">
                         {options.map((option) => {
                             const count = option.vote_count ?? 0;
                             const percentage = totalVotes > 0 ? (count / totalVotes) * 100 : 0;
 
+                            const isVoting = votingId === option.id;
+
                             return (
-                                <div
+                                <button
                                     key={option.id}
-                                    className="relative overflow-hidden rounded-xl border border-border bg-background p-4 transition-all hover:border-primary/30"
+                                    onClick={() => handleVote(option.id)}
+                                    disabled={hasVoted || !!votingId}
+                                    className={`relative w-full text-left overflow-hidden rounded-xl border p-4 transition-all ${hasVoted
+                                            ? "border-border cursor-default"
+                                            : "border-border hover:border-primary/50 hover:shadow-md cursor-pointer"
+                                        } bg-background disabled:opacity-80`}
                                 >
                                     {/* Progress bar background */}
                                     <div
@@ -202,7 +253,8 @@ export default function PollPage() {
 
                                     {/* Content */}
                                     <div className="relative flex items-center justify-between gap-4">
-                                        <span className="font-medium text-sm text-foreground">
+                                        <span className="font-medium text-sm text-foreground flex items-center gap-2">
+                                            {isVoting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                                             {option.text}
                                         </span>
                                         <div className="flex items-center gap-2 shrink-0">
@@ -214,7 +266,7 @@ export default function PollPage() {
                                             </span>
                                         </div>
                                     </div>
-                                </div>
+                                </button>
                             );
                         })}
                     </div>
