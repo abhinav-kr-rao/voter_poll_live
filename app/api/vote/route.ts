@@ -35,9 +35,11 @@ export async function POST(request: NextRequest) {
         }
 
         // Safely increment the vote count via RPC
-        const { error: rpcError } = await supabase.rpc("increment_vote", {
+        const { data: rpcData, error: rpcError } = await supabase.rpc("increment_vote", {
             option_id: optionId,
         });
+
+        // console.log("RPC result:", { rpcData, rpcError });
 
         if (rpcError) throw rpcError;
 

@@ -118,6 +118,15 @@ export default function PollClient({ id }: { id: string }) {
 
             setHasVoted(true);
             localStorage.setItem(`poll_voted_${id}`, "true");
+
+            // Refetch options to update vote counts immediately
+            const supabase = createClient();
+            const { data: updatedOptions } = await supabase
+                .from("options")
+                .select("*")
+                .eq("poll_id", id)
+                .order("text", { ascending: true });
+            if (updatedOptions) setOptions(updatedOptions);
         } catch {
             setVoteError("Network error. Please try again.");
         } finally {
@@ -125,7 +134,6 @@ export default function PollClient({ id }: { id: string }) {
         }
     };
 
-    // ── Loading state ──────────────────────────────────────────────
     if (loading) {
         return (
             <main className="min-h-screen flex items-center justify-center bg-background px-4">
@@ -137,7 +145,6 @@ export default function PollClient({ id }: { id: string }) {
         );
     }
 
-    // ── 404 state ──────────────────────────────────────────────────
     if (notFound) {
         return (
             <main className="min-h-screen flex items-center justify-center bg-background px-4">
@@ -161,7 +168,6 @@ export default function PollClient({ id }: { id: string }) {
         );
     }
 
-    // ── Error state ────────────────────────────────────────────────
     if (error) {
         return (
             <main className="min-h-screen flex items-center justify-center bg-background px-4">
@@ -183,7 +189,6 @@ export default function PollClient({ id }: { id: string }) {
         );
     }
 
-    // ── Poll view ──────────────────────────────────────────────────
     return (
         <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-background to-muted/40 px-4 py-12">
             <div className="w-full max-w-lg">
