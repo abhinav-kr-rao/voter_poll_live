@@ -21,6 +21,17 @@ export default function PollClient({ id }: { id: string }) {
 
     const totalVotes = options.reduce((sum, o) => sum + (o.vote_count ?? 0), 0);
 
+    // Fetch just the options (reusable for refetching)
+    const fetchOptions = useCallback(async () => {
+        const supabase = createClient();
+        const { data: optionsData } = await supabase
+            .from("options")
+            .select("*")
+            .eq("poll_id", id)
+            .order("text", { ascending: true });
+        if (optionsData) setOptions(optionsData);
+    }, [id]);
+
     // Fetch poll + options on mount
     const fetchPoll = useCallback(async () => {
         try {
@@ -68,7 +79,7 @@ export default function PollClient({ id }: { id: string }) {
         }
     }, [id]);
 
-    // Subscribe to Supabase Realtime for live vote updates
+    // Subscribe to Supabase Realtime — trigger a refetch when changes happen
     useEffect(() => {
         const supabase = createClient();
 
@@ -82,22 +93,26 @@ export default function PollClient({ id }: { id: string }) {
                     table: "options",
                     filter: `poll_id=eq.${id}`,
                 },
-                (payload) => {
-                    // console.log("Realtime event received:", payload);
-                    const updated = payload.new as Option;
-                    setOptions((prev) =>
-                        prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o))
-                    );
+                () => {
+                    // Refetch all options on any change instead of direct state mutation
+                    fetchOptions();
                 }
             )
-            .subscribe((status) => {
-                // console.log("Realtime subscription status:", status);
-            });
+            .subscribe();
 
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [id]);
+    }, [id, fetchOptions]);
+
+    // Polling fallback — ensures UI updates even if Realtime WebSocket isn't connected
+    useEffect(() => {
+        const interval = setInterval(() => {
+            fetchOptions();
+        }, 5000);
+
+        return () => clearInterval(interval);
+    }, [fetchOptions]);
 
     // ── Vote handler ─────────────────────────────────────────────
     const handleVote = async (optionId: string) => {
@@ -136,13 +151,7 @@ export default function PollClient({ id }: { id: string }) {
             localStorage.setItem(`poll_voted_${id}`, "true");
 
             // Refetch options to sync with actual DB values
-            const supabase = createClient();
-            const { data: updatedOptions } = await supabase
-                .from("options")
-                .select("*")
-                .eq("poll_id", id)
-                .order("text", { ascending: true });
-            if (updatedOptions) setOptions(updatedOptions);
+            await fetchOptions();
         } catch {
             // Revert optimistic update on network error
             setOptions((prev) =>
