@@ -77,19 +77,22 @@ export default function PollClient({ id }: { id: string }) {
             .on(
                 "postgres_changes",
                 {
-                    event: "UPDATE",
+                    event: "*",
                     schema: "public",
                     table: "options",
                     filter: `poll_id=eq.${id}`,
                 },
                 (payload) => {
+                    // console.log("Realtime event received:", payload);
                     const updated = payload.new as Option;
                     setOptions((prev) =>
                         prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o))
                     );
                 }
             )
-            .subscribe();
+            .subscribe((status) => {
+                // console.log("Realtime subscription status:", status);
+            });
 
         return () => {
             supabase.removeChannel(channel);
@@ -102,6 +105,13 @@ export default function PollClient({ id }: { id: string }) {
         setVotingId(optionId);
         setVoteError(null);
 
+        // Optimistic UI update — immediately show +1
+        setOptions((prev) =>
+            prev.map((o) =>
+                o.id === optionId ? { ...o, vote_count: (o.vote_count ?? 0) + 1 } : o
+            )
+        );
+
         try {
             const res = await fetch("/api/vote", {
                 method: "POST",
@@ -112,6 +122,12 @@ export default function PollClient({ id }: { id: string }) {
             const data = await res.json();
 
             if (!res.ok) {
+                // Revert optimistic update on error
+                setOptions((prev) =>
+                    prev.map((o) =>
+                        o.id === optionId ? { ...o, vote_count: (o.vote_count ?? 1) - 1 } : o
+                    )
+                );
                 setVoteError(data.error || "Failed to vote.");
                 return;
             }
@@ -119,7 +135,7 @@ export default function PollClient({ id }: { id: string }) {
             setHasVoted(true);
             localStorage.setItem(`poll_voted_${id}`, "true");
 
-            // Refetch options to update vote counts immediately
+            // Refetch options to sync with actual DB values
             const supabase = createClient();
             const { data: updatedOptions } = await supabase
                 .from("options")
@@ -128,6 +144,12 @@ export default function PollClient({ id }: { id: string }) {
                 .order("text", { ascending: true });
             if (updatedOptions) setOptions(updatedOptions);
         } catch {
+            // Revert optimistic update on network error
+            setOptions((prev) =>
+                prev.map((o) =>
+                    o.id === optionId ? { ...o, vote_count: (o.vote_count ?? 1) - 1 } : o
+                )
+            );
             setVoteError("Network error. Please try again.");
         } finally {
             setVotingId(null);
